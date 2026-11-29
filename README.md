@@ -8,6 +8,31 @@
 - 读快照
 - 回收预检
 - 留存批单
+- 旧库备份恢复（误删档案找回）
+
+## 旧库备份恢复
+
+质检从旧库备份找回误删的釉料档案，恢复过程与新库在用业务物理隔离：
+
+- 恢复数据只写入 `restore_*` 表，不触碰在用档案与执行队列；恢复期间新库照常收单。
+- 撞号的在用档案与恢复件各按原号查：在用件仍在原模块，恢复件经「按旧库编号追溯」并列展示。
+- 按备份 `scope` 记载的范围核对四类记录：恢复档案、预检、已签证据、签署记录。
+- 每条记录按与证据相同的口径（UTF-8、键排序、无多余空格的 JSON 取 SHA-256）现场复算校验码，并校验证据→档案、签署→证据、预检→档案关系。
+- 范围、校验码、关系全部相符才整批写入开放查阅目录，可按旧库编号追溯；缺件或对不上则置「待补齐」，不开放任何条目。
+- 原始备份包随批次暂存：核对中断后仅凭已收到的备份即可续跑；同一份备份（备份号或整包摘要相同）重复提交返回原批次，重试核对不重复入库。
+- 旧库未完成的预检写入 `restore_prechecks` 仅作历史，标记 `finished=no`，不进入新库执行队列、不出现在开放目录。
+
+恢复接口（均需登录；接收与核对限经办员）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/restore/sample` | 取一份可直接录入的演示备份 |
+| GET | `/restore/batches` | 恢复批次列表 |
+| POST | `/restore/batches` | 接收备份（结构非法 422，重复幂等） |
+| POST | `/restore/batches/{id}/verify` | 发起/续跑核对，可安全重试 |
+| GET | `/restore/batches/{id}` | 批次与逐记录核对明细 |
+| GET | `/restore/catalog` | 仅已开放批次的查阅目录 |
+| POST | `/restore/lookup` | 按旧库编号追溯（含撞号并列） |
 
 ## 本地运行
 
@@ -46,6 +71,15 @@ docker compose up -d --build --wait
 | redis | Redis 7，追加日志卷保存队列唤醒信号 |
 
 编辑 `backend/src/services/domain.py` 可修改试算方法与业务表单说明。API 路由、数据定义和页面位于 `backend/src/routes/`、`backend/src/models/` 与 `frontend/src/pages/`。开发时更新源文件后重新构建对应服务。
+
+### 本地验证（无需 Docker）
+
+`devtest/` 下提供两套独立验证脚本，使用系统临时目录的 SQLite 库，以 `python -I` 隔离运行：
+
+```sh
+python3 -I devtest/verify_restore.py        # 领域与持久化：开放/待补齐/幂等/中断续跑/撞号
+python3 -I devtest/verify_restore_http.py   # HTTP 端到端：权限、路由、审计与完整恢复流程
+```
 
 `.env.example` 提供 `FRONTEND_PORT`、`BACKEND_PORT`、`DB_PORT`、`DB_PASSWORD`、`AUTH_KEY` 、`SEED_DEMO` 与 `NETWORK_SUBNET`。修改 `NETWORK_SUBNET` 可避开本机现有容器网段。所有发布的端口绑定本机回环地址。接入独立部署前需配置自己的凭据并按业务范围做独立验收。
 

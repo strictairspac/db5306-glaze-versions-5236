@@ -15,3 +15,11 @@ class CaseForm(BaseModel):
 
 class ReviewForm(BaseModel):
     note: str = Field(min_length=1, max_length=500)
+
+
+class RestoreBundleForm(BaseModel):
+    bundle: dict[str, Any]
+
+
+class LegacyLookupForm(BaseModel):
+    legacy_no: str = Field(min_length=1, max_length=64)
